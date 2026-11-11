@@ -4,7 +4,7 @@
 3. Mohammad Rizky Saputra (2488010071)
 
 ### Nama Paket:
-Wine Quality
+Wine Quality (https://archive.ics.uci.edu/dataset/186/wine+quality)
 
 ### Metode:
-Metode 2 - Klasifikasi k-NN vs Naive Bayes (target)
+Metode 2 - Klasifikasi k-NN vs Naive Bayes (Target)
