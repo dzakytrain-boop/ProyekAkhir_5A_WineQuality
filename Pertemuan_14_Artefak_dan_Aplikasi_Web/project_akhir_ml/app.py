@@ -44,7 +44,9 @@ st.markdown(
 <style>
 div[data-testid="stMainBlockContainer"], .block-container {{ padding-top: 4.5rem; max-width: 1200px; }}
 .hero {{
-    background: linear-gradient(120deg, {MERAH} 0%, #5B1027 55%, #2B1B1F 100%);
+    background:
+        linear-gradient(90deg, rgba(43,27,31,.85) 0%, rgba(43,27,31,.45) 60%, rgba(43,27,31,.1) 100%),
+        url("app/static/hero.webp") center / cover no-repeat;
     color: #fff; padding: 1.6rem 1.8rem; border-radius: 18px; margin-bottom: 1.2rem;
     box-shadow: 0 8px 24px rgba(91,16,39,.25);
 }}
@@ -98,15 +100,42 @@ SPEK = {k: spek_kolom(meta, k) for k in FITUR}
 KELAS_MODEL = [str(c) for c in model.classes_]
 
 # --------------------------------------------------------- status isian
+# Setiap fitur punya dua widget: slider (`sl_`) dan kolom angka (`in_`).
+# `in_` adalah nilai utama yang dibaca prediksi; keduanya disinkronkan.
 for k in FITUR:
     st.session_state.setdefault(f'in_{k}', SPEK[k]['tengah'])
+    st.session_state.setdefault(f'sl_{k}', st.session_state[f'in_{k}'])
 
 
 def _simpan(nilai):
     for k, v in nilai.items():
         s = SPEK[k]
         v = min(max(v, s['min']), s['max'])
-        st.session_state[f'in_{k}'] = int(round(v)) if s['int'] else float(v)
+        v = int(round(v)) if s['int'] else float(v)
+        st.session_state[f'in_{k}'] = v
+        st.session_state[f'sl_{k}'] = v
+
+
+def dari_slider(k):
+    st.session_state[f'in_{k}'] = st.session_state[f'sl_{k}']
+
+
+def dari_angka(k):
+    st.session_state[f'sl_{k}'] = st.session_state[f'in_{k}']
+
+
+def buat_input(k):
+    """Slider untuk menggeser, kolom angka untuk mengetik nilai tepat."""
+    s = SPEK[k]
+    st.markdown(f'**{k}**')
+    kiri_in, kanan_in = st.columns([1.3, 1], vertical_alignment='center')
+    kiri_in.slider(k, min_value=s['min'], max_value=s['max'], step=s['step'],
+                   format=s['fmt'], key=f'sl_{k}', on_change=dari_slider, args=(k,),
+                   label_visibility='collapsed')
+    kanan_in.number_input(k, min_value=s['min'], max_value=s['max'],
+                          step=s.get('step_ui', s['step']), format=s['fmt'],
+                          key=f'in_{k}', on_change=dari_angka, args=(k,),
+                          label_visibility='collapsed')
 
 
 def pakai_contoh(jenis):
@@ -140,8 +169,8 @@ if 'sudah_mulai' not in st.session_state:
 
 
 # ----------------------------------------------------------------- sidebar
-st.sidebar.markdown('## Sifat kimia anggur')
-st.sidebar.caption('Geser slider, hasil prediksi langsung berubah.')
+st.sidebar.markdown('## Karakteristik Kimia Anggur')
+st.sidebar.caption('Sesuaikan sifat kimia anggur dan lihat hasil klasifikasinya.')
 
 kiri, kanan = st.sidebar.columns(2)
 kiri.button('Cth. red', on_click=pakai_contoh, args=('red',),
@@ -158,18 +187,14 @@ for judul, kolom_grup in KELOMPOK.items():
         continue
     with st.sidebar.expander(judul, expanded=True):
         for k in kolom_grup:
-            s = SPEK[k]
-            st.slider(k, min_value=s['min'], max_value=s['max'], step=s['step'],
-                      format=s['fmt'], key=f'in_{k}')
+            buat_input(k)
             dipakai.add(k)
 
 lainnya = [k for k in FITUR if k not in dipakai]
 if lainnya:
     with st.sidebar.expander('➕ Lainnya', expanded=True):
         for k in lainnya:
-            s = SPEK[k]
-            st.slider(k, min_value=s['min'], max_value=s['max'], step=s['step'],
-                      format=s['fmt'], key=f'in_{k}')
+            buat_input(k)
 
 isian = {k: st.session_state[f'in_{k}'] for k in FITUR}
 for k in meta['fitur_kategorik']:
@@ -186,8 +211,8 @@ chip_akurasi = (f'<span class="chip">Akurasi uji {metrik["accuracy"]:.2%}</span>
 st.markdown(
     f"""
 <div class="hero">
-  <h1>Prediksi Jenis Anggur</h1>
-  <p>Red atau white? Model menebaknya dari 11 sifat kimia dan skor kualitas.</p>
+  <h1>Jelajahi Karakter Anggur</h1>
+  <p>Kenali jenis anggur melalui analisis 11 sifat kimia dan skor kualitasnya.</p>
   <span class="chip">{meta['nama_model']}</span>
   <span class="chip">dilatih {meta['tanggal_dibuat']}</span>
   <span class="chip">scikit-learn {meta['versi_sklearn']}</span>
@@ -264,7 +289,7 @@ with tab_prediksi:
         st.altair_chart(grafik, width='stretch')
 
     st.divider()
-    st.subheader('Bagaimana jika satu sifat diubah?')
+    st.subheader('Eksplorasi Pengaruh Parameter')
     st.caption('Lihat bagaimana peluang red berubah ketika satu fitur digeser, '
                'sementara fitur lain tetap seperti di sidebar.')
 
