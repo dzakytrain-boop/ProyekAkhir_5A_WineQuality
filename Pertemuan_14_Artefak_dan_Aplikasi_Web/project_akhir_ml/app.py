@@ -8,6 +8,7 @@ Menjalankan di komputer sendiri:  streamlit run app.py
 
 import json
 from pathlib import Path
+from PIL import Image
 
 import altair as alt
 import joblib
@@ -19,7 +20,11 @@ from logika import posisi_relatif, sapuan, spek_kolom
 
 BASE = Path(__file__).parent
 
-st.set_page_config(page_title='Prediksi Jenis Anggur', layout='wide')
+st.set_page_config(
+    page_title='Prediksi Jenis Anggur',
+    page_icon=Image.open(BASE / 'aset' / 'favicon.ico'),
+    layout='wide',
+)
 
 MERAH, EMAS = '#8E1B3A', '#C9A227'
 KELAS = {
