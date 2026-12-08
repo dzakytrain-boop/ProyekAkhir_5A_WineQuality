@@ -8,6 +8,7 @@ Menjalankan di komputer sendiri:  streamlit run app.py
 
 import json
 from pathlib import Path
+from urllib.parse import quote
 
 import altair as alt
 import joblib
@@ -19,56 +20,77 @@ from logika import posisi_relatif, sapuan, spek_kolom
 
 BASE = Path(__file__).parent
 
-st.set_page_config(page_title='Prediksi Jenis Anggur', page_icon='🍷', layout='wide')
+st.set_page_config(page_title='Prediksi Jenis Anggur', page_icon=':material/wine_bar:',
+                   layout='wide')
 
-MERAH, EMAS = '#8E1B3A', '#C9A227'
+# ------------------------------------------------------------------- palet
+# Warna kelas dipilih sedang (tidak terlalu gelap/terang) supaya terbaca di
+# tema terang maupun gelap. Warna dasar halaman diatur di .streamlit/config.toml.
 KELAS = {
-    'red': dict(ikon='🍷', nama='Red (merah)', warna=MERAH),
-    'white': dict(ikon='🥂', nama='White (putih)', warna=EMAS),
+    'red': dict(nama='Red', arti='merah', anggur='#8B1E2D', warna='#B03A3A',
+                tint='rgba(176,58,58,.13)'),
+    'white': dict(nama='White', arti='putih', anggur='#E3CF7A', warna='#C9B44A',
+                  tint='rgba(201,180,74,.18)'),
 }
+CADANGAN = dict(nama='?', arti='', anggur='#8A7F78', warna='#8A7F78',
+                tint='rgba(128,128,128,.12)')
+PENANDA = '#C98B2B'
+
 KELOMPOK = {
-    '🍋 Keasaman': ['fixed acidity', 'volatile acidity', 'citric acid', 'pH'],
-    '🍬 Gula, garam, dan massa jenis': ['residual sugar', 'chlorides', 'sulphates', 'density'],
-    '🧪 Belerang dioksida': ['free sulfur dioxide', 'total sulfur dioxide'],
-    '⭐ Karakter': ['alcohol', 'quality'],
+    'Keasaman': ['fixed acidity', 'volatile acidity', 'citric acid', 'pH'],
+    'Gula dan mineral': ['residual sugar', 'chlorides', 'sulphates', 'density'],
+    'Belerang dioksida': ['free sulfur dioxide', 'total sulfur dioxide'],
+    'Karakter': ['alcohol', 'quality'],
+}
+KETERANGAN = {
+    'fixed acidity': 'Asam tetap (tidak mudah menguap), mis. tartarat. Satuan g/dm³.',
+    'volatile acidity': 'Asam yang mudah menguap, mis. asetat. Terlalu tinggi memberi bau cuka. g/dm³.',
+    'citric acid': 'Asam sitrat, memberi rasa segar. g/dm³.',
+    'residual sugar': 'Gula sisa setelah fermentasi. g/dm³.',
+    'chlorides': 'Kadar garam (klorida). g/dm³.',
+    'free sulfur dioxide': 'SO₂ bebas, berfungsi sebagai pengawet. mg/dm³.',
+    'total sulfur dioxide': 'Total SO₂ (bebas + terikat). mg/dm³.',
+    'density': 'Massa jenis anggur. g/cm³.',
+    'pH': 'Tingkat keasaman. Makin kecil makin asam.',
+    'sulphates': 'Kadar sulfat, aditif pengawet. g/dm³.',
+    'alcohol': 'Kadar alkohol, persen volume.',
+    'quality': 'Skor kualitas hasil penilaian sensorik pada data latih.',
 }
 
-st.markdown(
-    f"""
+
+def ikon_gelas(anggur):
+    """Gelas anggur sederhana (SVG) yang terisi warna jenis anggurnya."""
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 92">'
+        f'<path d="M14.6 22H49.4C49 36 43 46 32 48C21 46 15 36 14.6 22Z" fill="{anggur}"/>'
+        '<path d="M14 6H50C52 30 44 46 32 48C20 46 12 30 14 6Z" fill="none" '
+        'stroke="#8A7F78" stroke-width="3" stroke-linejoin="round"/>'
+        '<rect x="30" y="48" width="4" height="34" fill="#8A7F78"/>'
+        '<ellipse cx="32" cy="86" rx="16" ry="4" fill="#8A7F78"/></svg>'
+    )
+    return 'data:image/svg+xml;utf8,' + quote(svg)
+
+
+# CSS hanya untuk kelas buatan sendiri; tidak menyentuh elemen internal
+# Streamlit, jadi aman terhadap pembaruan versi.
+CSS = """
 <style>
-.block-container {{ padding-top: 1.5rem; max-width: 1200px; }}
-.hero {{
-    background: linear-gradient(120deg, {MERAH} 0%, #5B1027 55%, #2B1B1F 100%);
-    color: #fff; padding: 1.6rem 1.8rem; border-radius: 18px; margin-bottom: 1.2rem;
-    box-shadow: 0 8px 24px rgba(91,16,39,.25);
-}}
-.hero h1 {{ margin: 0; font-size: 2rem; color: #fff; }}
-.hero p {{ margin: .4rem 0 0; opacity: .85; }}
-.hero .chip {{
-    display: inline-block; margin: .8rem .4rem 0 0; padding: .2rem .7rem;
-    border-radius: 999px; background: rgba(255,255,255,.15); font-size: .8rem;
-}}
-.hasil {{
-    border-radius: 18px; padding: 1.4rem 1.6rem; color: #fff; margin-bottom: .8rem;
-    box-shadow: 0 6px 18px rgba(0,0,0,.15);
-}}
-.hasil .ikon {{ font-size: 3rem; line-height: 1; }}
-.hasil .judul {{ font-size: .85rem; opacity: .85; letter-spacing: .08em; text-transform: uppercase; }}
-.hasil .nama {{ font-size: 1.9rem; font-weight: 700; }}
-.hasil .yakin {{ font-size: 1rem; opacity: .95; }}
-.baris-peluang {{ display: flex; align-items: center; gap: .7rem; margin: .45rem 0; }}
-.baris-peluang .label {{ width: 3.6rem; font-weight: 600; }}
-.baris-peluang .jalur {{ flex: 1; height: 14px; background: rgba(0,0,0,.08); border-radius: 999px; overflow: hidden; }}
-.baris-peluang .isi {{ height: 100%; border-radius: 999px; transition: width .4s; }}
-.baris-peluang .angka {{ width: 4.2rem; text-align: right; font-variant-numeric: tabular-nums; }}
-div[data-testid="stMetric"] {{
-    background: rgba(142,27,58,.06); border-radius: 14px; padding: .7rem 1rem;
-}}
-button[data-baseweb="tab"] {{ font-weight: 600; }}
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&display=swap');
+.judul { font-family: 'Playfair Display', Georgia, serif; font-weight: 800;
+         font-size: clamp(1.7rem, 3.4vw, 2.6rem); line-height: 1.15; margin: 0 0 .35rem; }
+.judul .r { color: #B03A3A; }
+.judul .w { color: #9C8A2E; }
+.hasil { display: flex; align-items: center; gap: 1.3rem; padding: 1.2rem 1.5rem;
+         border-radius: 12px; border: 1px solid rgba(128,128,128,.25); margin: .4rem 0 1rem; }
+.hasil .gelas { width: 56px; height: 82px; flex: none; background-size: contain;
+                background-repeat: no-repeat; background-position: center; }
+.hasil .nm { font-family: 'Playfair Display', Georgia, serif; font-weight: 800;
+             font-size: clamp(2rem, 4.5vw, 3rem); line-height: 1.05; }
+.hasil .ket { font-size: 1.02rem; }
+.hasil .yk { opacity: .75; font-size: .9rem; margin-top: .25rem; }
+__KELAS_CSS__
 </style>
-""",
-    unsafe_allow_html=True,
-)
+"""
 
 
 @st.cache_resource
@@ -76,8 +98,8 @@ def muat_artefak():
     """Dimuat satu kali saja selama aplikasi hidup, bukan setiap interaksi."""
     model = joblib.load(BASE / 'model_terpilih.joblib')
     meta = json.loads((BASE / 'metadata.json').read_text(encoding='utf-8'))
-    berkas_contoh = BASE / 'lima_baris_uji.csv'
-    contoh = pd.read_csv(berkas_contoh) if berkas_contoh.exists() else None
+    berkas = BASE / 'lima_baris_uji.csv'
+    contoh = pd.read_csv(berkas) if berkas.exists() else None
     return model, meta, contoh
 
 
@@ -86,11 +108,22 @@ FITUR = meta['fitur_numerik']
 SPEK = {k: spek_kolom(meta, k) for k in FITUR}
 KELAS_MODEL = [str(c) for c in model.classes_]
 
-# --------------------------------------------------------- status isian
-for k in FITUR:
-    st.session_state.setdefault(f'in_{k}', SPEK[k]['tengah'])
+kelas_css = ''.join(
+    f'.gelas-{nama} {{ background-image: url("{ikon_gelas(v["anggur"])}"); }}'
+    for nama, v in KELAS.items()
+) + f'.gelas-lain {{ background-image: url("{ikon_gelas(CADANGAN["anggur"])}"); }}'
+st.markdown(CSS.replace('__KELAS_CSS__', kelas_css), unsafe_allow_html=True)
 
 
+def persen(x, desimal=1):
+    return f'{x * 100:.{desimal}f}%'.replace('.', ',')
+
+
+def info_kelas(nama):
+    return KELAS.get(nama, dict(CADANGAN, nama=nama.capitalize()))
+
+
+# -------------------------------------------------------------- status isian
 def _simpan(nilai):
     for k, v in nilai.items():
         s = SPEK[k]
@@ -99,7 +132,7 @@ def _simpan(nilai):
 
 
 def pakai_contoh(jenis):
-    """Isi semua slider dari baris contoh pertama berjenis `jenis`."""
+    """Isi semua kolom dari baris contoh pertama berjenis `jenis`."""
     if contoh is None:
         return
     cocok = contoh[contoh['y_aktual'] == jenis]
@@ -121,44 +154,49 @@ def reset():
     _simpan({k: SPEK[k]['tengah'] for k in FITUR})
 
 
+def isi_cepat():
+    pilihan = st.session_state.get('isi_cepat')
+    if pilihan == 'Contoh red':
+        pakai_contoh('red')
+    elif pilihan == 'Contoh white':
+        pakai_contoh('white')
+    elif pilihan == 'Acak':
+        acak()
+    elif pilihan == 'Reset':
+        reset()
+    st.session_state['isi_cepat'] = None  # tombol bisa ditekan berulang
+
+
+for k in FITUR:
+    st.session_state.setdefault(f'in_{k}', SPEK[k]['tengah'])
 # Saat pertama dibuka, mulai dari contoh nyata (bukan titik tengah rentang,
 # yang tidak mewakili anggur sungguhan).
 if 'sudah_mulai' not in st.session_state:
     st.session_state['sudah_mulai'] = True
     pakai_contoh('white')
 
+# ------------------------------------------------------------------ sidebar
+grup = [(j, [k for k in kols if k in FITUR]) for j, kols in KELOMPOK.items()]
+grup = [(j, kols) for j, kols in grup if kols]
+sisa = [k for k in FITUR if k not in {k for _, kols in grup for k in kols}]
+if sisa:
+    grup.append(('Lainnya', sisa))
 
-# ----------------------------------------------------------------- sidebar
-st.sidebar.markdown('## 🧪 Sifat kimia anggur')
-st.sidebar.caption('Geser slider, hasil prediksi langsung berubah.')
-
-kiri, kanan = st.sidebar.columns(2)
-kiri.button('🍷 Contoh red', on_click=pakai_contoh, args=('red',),
-            disabled=contoh is None, width='stretch')
-kanan.button('🥂 Contoh white', on_click=pakai_contoh, args=('white',),
-             disabled=contoh is None, width='stretch')
-kiri.button('🎲 Acak', on_click=acak, width='stretch')
-kanan.button('↺ Reset', on_click=reset, width='stretch')
-
-dipakai = set()
-for judul, kolom_grup in KELOMPOK.items():
-    kolom_grup = [k for k in kolom_grup if k in FITUR]
-    if not kolom_grup:
-        continue
-    with st.sidebar.expander(judul, expanded=True):
-        for k in kolom_grup:
+with st.sidebar:
+    st.markdown('### Masukkan sifat kimia anggur')
+    st.caption('Isi nilai sesuai sampel. Hasil di halaman utama langsung diperbarui.')
+    st.pills('Isi cepat', ['Contoh red', 'Contoh white', 'Acak', 'Reset'],
+             selection_mode='single', key='isi_cepat', on_change=isi_cepat)
+    for judul, kols in grup:
+        st.markdown(f'**{judul}**')
+        for k in kols:
             s = SPEK[k]
-            st.slider(k, min_value=s['min'], max_value=s['max'], step=s['step'],
-                      format=s['fmt'], key=f'in_{k}')
-            dipakai.add(k)
-
-lainnya = [k for k in FITUR if k not in dipakai]
-if lainnya:
-    with st.sidebar.expander('➕ Lainnya', expanded=True):
-        for k in lainnya:
-            s = SPEK[k]
-            st.slider(k, min_value=s['min'], max_value=s['max'], step=s['step'],
-                      format=s['fmt'], key=f'in_{k}')
+            st.number_input(
+                k[0].upper() + k[1:] if k != 'pH' else k,
+                min_value=s['min'], max_value=s['max'], step=s['step_ui'],
+                format=s['fmt'], key=f'in_{k}',
+                help=f"{KETERANGAN.get(k, '')} Rentang data latih: {s['min']} sampai {s['max']}.".strip(),
+            )
 
 isian = {k: st.session_state[f'in_{k}'] for k in FITUR}
 for k in meta['fitur_kategorik']:
@@ -167,131 +205,121 @@ for k in meta['fitur_kategorik']:
 # Baris paling penting di berkas ini: urutan kolom disusun ulang agar sama
 # persis dengan urutan saat model dilatih.
 baris = pd.DataFrame([isian])[meta['kolom_input']]
-
-# -------------------------------------------------------------------- hero
+hasil = str(model.predict(baris)[0])
+peluang = dict(zip(KELAS_MODEL, model.predict_proba(baris)[0]))
+yakin = peluang[hasil]
+info = info_kelas(hasil)
 metrik = meta.get('metrik_uji', {})
-chip_akurasi = (f'<span class="chip">Akurasi uji {metrik["accuracy"]:.2%}</span>'
-                if 'accuracy' in metrik else '')
+
+# ------------------------------------------------------------------ header
 st.markdown(
-    f"""
-<div class="hero">
-  <h1>🍷 Prediksi Jenis Anggur</h1>
-  <p>Red atau white? Model menebaknya dari 11 sifat kimia dan skor kualitas.</p>
-  <span class="chip">{meta['nama_model']}</span>
-  <span class="chip">dilatih {meta['tanggal_dibuat']}</span>
-  <span class="chip">scikit-learn {meta['versi_sklearn']}</span>
-  {chip_akurasi}
-</div>
-""",
+    '<h1 class="judul">Prediksi Jenis Anggur: <span class="r">Red</span> atau '
+    '<span class="w">White</span></h1>',
+    unsafe_allow_html=True,
+)
+st.write('Prediksi jenis anggur dari sifat kimianya memakai model k-Nearest Neighbors.')
+ringkas = [f"Model {meta['nama_model']}", f"dilatih {meta['tanggal_dibuat']}",
+           f"scikit-learn {meta['versi_sklearn']}"]
+if 'accuracy' in metrik:
+    ringkas.append(f"akurasi data uji {persen(metrik['accuracy'])}")
+st.caption(' · '.join(ringkas))
+st.caption('Ubah nilai di panel kiri. Di layar kecil, buka panel lewat panah di kiri atas.')
+
+# ------------------------------------------------------------- kartu hasil
+arti = f" ({info['arti']})" if info['arti'] else ''
+catatan = ' Model kurang yakin: dua kelas hampir seimbang.' if yakin < 0.7 else ''
+gelas = f"gelas-{hasil}" if hasil in KELAS else 'gelas-lain'
+st.markdown(
+    f'<div class="hasil" style="background:{info["tint"]}">'
+    f'<div class="gelas {gelas}"></div>'
+    f'<div><div class="nm">{info["nama"]}</div>'
+    f'<div class="ket">Anggur diperkirakan berjenis {hasil}{arti}.</div>'
+    f'<div class="yk">Keyakinan model {persen(yakin)}.{catatan}</div></div></div>',
     unsafe_allow_html=True,
 )
 
-tab_prediksi, tab_batch, tab_tentang = st.tabs(
-    ['🔮 Prediksi', '📂 Uji banyak baris', 'ℹ️ Tentang model']
-)
+# --------------------------------------------------- peluang dan interpretasi
+kol_a, kol_b = st.columns(2, gap='medium')
 
-# ------------------------------------------------------------ tab prediksi
-with tab_prediksi:
-    hasil = str(model.predict(baris)[0])
-    peluang = dict(zip(KELAS_MODEL, model.predict_proba(baris)[0]))
-    info = KELAS.get(hasil, dict(ikon='🍇', nama=hasil, warna='#555'))
-    yakin = peluang[hasil]
+with kol_a:
+    with st.container(border=True):
+        st.subheader('Peluang tiap kelas')
+        for kolom, c in zip(st.columns(len(KELAS_MODEL)), KELAS_MODEL):
+            kolom.metric(info_kelas(c)['nama'], persen(peluang[c]))
+        df = pd.DataFrame({'Kelas': [info_kelas(c)['nama'] for c in KELAS_MODEL],
+                           'Peluang': [peluang[c] for c in KELAS_MODEL]})
+        batang = alt.Chart(df).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4,
+                                        size=60).encode(
+            x=alt.X('Kelas:N', sort=None, title=None, axis=alt.Axis(labelAngle=0)),
+            y=alt.Y('Peluang:Q', scale=alt.Scale(domain=[0, 1]), title=None,
+                    axis=alt.Axis(format='%')),
+            color=alt.Color('Kelas:N', legend=None, scale=alt.Scale(
+                domain=list(df['Kelas']),
+                range=[info_kelas(c)['warna'] for c in KELAS_MODEL])),
+            tooltip=['Kelas:N', alt.Tooltip('Peluang:Q', format='.1%')],
+        ).properties(height=200)
+        st.altair_chart(batang)
 
-    kol_a, kol_b = st.columns([1, 1.15], gap='large')
-
-    with kol_a:
-        st.markdown(
-            f"""
-<div class="hasil" style="background: linear-gradient(135deg, {info['warna']}, {info['warna']}cc);">
-  <div class="judul">Hasil prediksi</div>
-  <div style="display:flex; align-items:center; gap:1rem;">
-    <div class="ikon">{info['ikon']}</div>
-    <div>
-      <div class="nama">{info['nama']}</div>
-      <div class="yakin">Keyakinan model {yakin:.1%}</div>
-    </div>
-  </div>
-</div>
-""",
-            unsafe_allow_html=True,
-        )
-        if yakin < 0.7:
-            st.warning('Model kurang yakin. Dua kelas hampir seimbang untuk input ini.')
-
-        st.markdown('**Peluang tiap kelas**')
-        for nama_kelas in KELAS_MODEL:
-            warna = KELAS.get(nama_kelas, {}).get('warna', '#555')
-            p = peluang[nama_kelas]
-            st.markdown(
-                f'<div class="baris-peluang"><span class="label">{nama_kelas}</span>'
-                f'<div class="jalur"><div class="isi" style="width:{p * 100:.1f}%;'
-                f'background:{warna};"></div></div>'
-                f'<span class="angka">{p:.1%}</span></div>',
-                unsafe_allow_html=True,
-            )
+with kol_b:
+    with st.container(border=True):
+        st.subheader('Interpretasi')
+        knn = getattr(model, 'named_steps', {}).get('model')
+        k_tetangga = getattr(knn, 'n_neighbors', None)
+        lain = [c for c in KELAS_MODEL if c != hasil]
+        st.write(f'Model memberi peluang **{persen(yakin)}** untuk **{hasil}**'
+                 + (f' dan {persen(sum(peluang[c] for c in lain))} untuk kelas lainnya.'
+                    if lain else '.'))
         st.caption(
             'Peluang menunjukkan keyakinan model, bukan probabilitas sebenarnya. '
-            'Pada k-NN peluang dihitung dari proporsi tetangga terdekat.'
+            + (f'Pada k-NN, peluang dihitung dari proporsi {k_tetangga} tetangga terdekat '
+               '(berbobot jarak), sehingga bisa sangat dekat ke 0 atau 1.' if k_tetangga else '')
         )
 
-    with kol_b:
-        st.markdown('**Posisi input dalam rentang data latih**')
-        posisi = posisi_relatif(meta, {k: isian[k] for k in FITUR})
-        grafik = (
-            alt.Chart(posisi)
-            .mark_bar(cornerRadiusEnd=5, color=info['warna'])
-            .encode(
-                y=alt.Y('kolom:N', sort=None, title=None),
-                x=alt.X('posisi:Q', scale=alt.Scale(domain=[0, 1]),
-                        title='0 = terkecil, 1 = terbesar di data latih'),
-                tooltip=[alt.Tooltip('kolom:N', title='Fitur'),
-                         alt.Tooltip('nilai:Q', title='Nilai', format='.5g'),
-                         alt.Tooltip('posisi:Q', title='Posisi', format='.0%')],
-            )
-            .properties(height=330)
-        )
-        st.altair_chart(grafik, width='stretch')
+# ---------------------------------------------------------------- tab bawah
+tab_posisi, tab_sim, tab_batch, tab_tentang = st.tabs(
+    ['Posisi input', 'Bagaimana jika', 'Uji batch CSV', 'Tentang model']
+)
 
-    st.divider()
-    st.subheader('🔬 Bagaimana jika satu sifat diubah?')
-    st.caption('Lihat bagaimana peluang red berubah ketika satu fitur digeser, '
-               'sementara fitur lain tetap seperti di sidebar.')
+with tab_posisi:
+    st.caption('Di mana tiap nilai berada dalam rentang data latih.')
+    posisi = posisi_relatif(meta, {k: isian[k] for k in FITUR})
+    grafik = alt.Chart(posisi).mark_bar(cornerRadiusEnd=4, color=info['warna']).encode(
+        y=alt.Y('kolom:N', sort=None, title=None),
+        x=alt.X('posisi:Q', scale=alt.Scale(domain=[0, 1]),
+                title='0 = terkecil, 1 = terbesar di data latih'),
+        tooltip=[alt.Tooltip('kolom:N', title='Fitur'),
+                 alt.Tooltip('nilai:Q', title='Nilai', format='.5g'),
+                 alt.Tooltip('posisi:Q', title='Posisi', format='.0%')],
+    ).properties(height=360)
+    st.altair_chart(grafik)
 
-    pilih = st.selectbox('Fitur yang disimulasikan', FITUR, index=FITUR.index('density')
-                         if 'density' in FITUR else 0)
+with tab_sim:
+    st.caption('Peluang red saat satu fitur digeser dari terkecil ke terbesar, '
+               'sementara fitur lain tetap seperti di panel kiri.')
+    pilih = st.selectbox('Fitur yang disimulasikan', FITUR, key='fitur_sim',
+                         index=FITUR.index('density') if 'density' in FITUR else 0)
     if 'red' in KELAS_MODEL:
         kurva = sapuan(model, baris, pilih, meta, kelas='red')
-        garis = (
-            alt.Chart(kurva)
-            .mark_area(line={'color': MERAH}, color=MERAH, opacity=0.25)
-            .encode(
-                x=alt.X('nilai:Q', title=pilih),
-                y=alt.Y('peluang:Q', scale=alt.Scale(domain=[0, 1]),
-                        title='Peluang red', axis=alt.Axis(format='%')),
-                tooltip=[alt.Tooltip('nilai:Q', title=pilih, format='.5g'),
-                         alt.Tooltip('peluang:Q', title='Peluang red', format='.1%')],
-            )
+        garis = alt.Chart(kurva).mark_area(
+            line={'color': KELAS['red']['warna']}, color=KELAS['red']['warna'], opacity=0.22
+        ).encode(
+            x=alt.X('nilai:Q', title=pilih),
+            y=alt.Y('peluang:Q', scale=alt.Scale(domain=[0, 1]), title='Peluang red',
+                    axis=alt.Axis(format='%')),
+            tooltip=[alt.Tooltip('nilai:Q', title=pilih, format='.5g'),
+                     alt.Tooltip('peluang:Q', title='Peluang red', format='.1%')],
         )
-        penanda = (
-            alt.Chart(pd.DataFrame({'x': [float(isian[pilih])]}))
-            .mark_rule(color=EMAS, strokeWidth=2, strokeDash=[5, 4])
-            .encode(x='x:Q')
-        )
-        st.altair_chart((garis + penanda).properties(height=300), width='stretch')
-        st.caption('Garis putus-putus emas menandai nilai saat ini.')
+        tanda = alt.Chart(pd.DataFrame({'x': [float(isian[pilih])]})).mark_rule(
+            color=PENANDA, strokeWidth=2, strokeDash=[5, 4]).encode(x='x:Q')
+        st.altair_chart((garis + tanda).properties(height=280))
+        st.caption('Garis putus-putus menandai nilai saat ini.')
 
-    with st.expander('Lihat data yang dikirim ke model'):
-        st.dataframe(baris, width='stretch', hide_index=True)
-
-# --------------------------------------------------------------- tab batch
 with tab_batch:
-    st.subheader('Uji banyak baris sekaligus')
     st.write(
         'Unggah CSV yang memuat kolom input model. Jika ada kolom `y_prediksi_colab`, '
         'aplikasi memeriksa apakah hasilnya sama dengan Colab (Tahap 10). '
         'Jika ada `y_aktual`, akurasi ikut dihitung.'
     )
-
     berkas = st.file_uploader('Berkas CSV', type='csv')
     data = None
     if berkas is not None:
@@ -309,32 +337,27 @@ with tab_batch:
 
             m1, m2, m3, m4 = st.columns(4)
             m1.metric('Jumlah baris', len(data))
-            m2.metric('🍷 Diprediksi red', int(jumlah.get('red', 0)))
-            m3.metric('🥂 Diprediksi white', int(jumlah.get('white', 0)))
-            if 'y_aktual' in data.columns:
-                m4.metric('Akurasi vs aktual',
-                          f"{(data['y_aktual'] == data['y_prediksi_aplikasi']).mean():.1%}")
+            m2.metric('Diprediksi red', int(jumlah.get('red', 0)))
+            m3.metric('Diprediksi white', int(jumlah.get('white', 0)))
+            m4.metric('Akurasi vs aktual',
+                      persen((data['y_aktual'] == data['y_prediksi_aplikasi']).mean())
+                      if 'y_aktual' in data.columns else '-')
 
             if 'y_prediksi_colab' in data.columns:
                 if (data['y_prediksi_colab'] == data['y_prediksi_aplikasi']).all():
-                    st.success('✅ Seluruh prediksi aplikasi sama dengan prediksi Colab.')
+                    st.success('Seluruh prediksi aplikasi sama dengan prediksi Colab.')
                 else:
                     st.error(
                         'Ada prediksi yang berbeda. Periksa urutan kolom, tipe data, '
                         'dan apakah berkas model yang diunggah sudah versi terbaru.'
                     )
 
-            st.dataframe(data, width='stretch', hide_index=True)
-            st.download_button(
-                '⬇️ Unduh hasil (CSV)',
-                data.to_csv(index=False).encode('utf-8'),
-                file_name='hasil_prediksi.csv',
-                mime='text/csv',
-            )
+            st.dataframe(data, hide_index=True)
+            st.download_button('Unduh hasil (CSV)',
+                               data.to_csv(index=False).encode('utf-8'),
+                               file_name='hasil_prediksi.csv', mime='text/csv')
 
-# ------------------------------------------------------------- tab tentang
 with tab_tentang:
-    st.subheader('Tentang model ini')
     st.write(
         'Model memperkirakan apakah sebuah anggur berjenis red (merah) atau '
         'white (putih) dari 11 sifat kimianya dan skor kualitasnya (quality). '
@@ -343,13 +366,18 @@ with tab_tentang:
     )
     if metrik:
         c1, c2 = st.columns(2)
-        c1.metric('Accuracy (data uji)', f"{metrik.get('accuracy', 0):.2%}")
-        c2.metric('Macro F1 (data uji)', f"{metrik.get('macro_f1', 0):.2%}")
-
+        c1.metric('Accuracy (data uji)', persen(metrik.get('accuracy', 0), 2))
+        c2.metric('Macro F1 (data uji)', persen(metrik.get('macro_f1', 0), 2))
+    if knn is not None:
+        st.markdown(
+            '**Alur pemrosesan**\n\n'
+            '1. Imputasi median untuk nilai yang kosong.\n'
+            '2. StandardScaler menyamakan skala semua fitur.\n'
+            f'3. k-NN dengan `n_neighbors={knn.n_neighbors}`, '
+            f'`metric={knn.metric}`, `weights={knn.weights}`.'
+        )
     with st.expander('Rentang nilai data latih'):
-        rentang = pd.DataFrame(meta['rentang_numerik'], index=['terkecil', 'terbesar']).T
-        st.dataframe(rentang, width='stretch')
-
+        st.dataframe(pd.DataFrame(meta['rentang_numerik'], index=['terkecil', 'terbesar']).T)
     st.warning(
         'Keluaran model adalah dugaan statistik, bukan kepastian, dan tidak '
         'boleh dipakai sebagai dasar tunggal keputusan.'

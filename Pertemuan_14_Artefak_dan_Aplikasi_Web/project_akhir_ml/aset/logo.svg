@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 56" width="270" height="56">
+  <g transform="translate(6,4)">
+    <path d="M22 2 C26 6 32 6 34 2 C34 10 28 14 22 14 Z" fill="#6B8E23"/>
+    <g fill="#8E2B2B">
+      <circle cx="14" cy="22" r="6.5"/><circle cx="27" cy="22" r="6.5"/>
+      <circle cx="20.5" cy="32" r="6.5"/><circle cx="9" cy="33" r="6"/><circle cx="32" cy="33" r="6"/>
+      <circle cx="20.5" cy="43" r="6"/>
+    </g>
+    <g fill="#B14A4A" opacity=".55">
+      <circle cx="12" cy="20" r="2"/><circle cx="25" cy="20" r="2"/><circle cx="18" cy="30" r="2"/>
+    </g>
+  </g>
+  <text x="58" y="38" font-family="Playfair Display, Georgia, 'Times New Roman', serif"
+        font-size="30" font-weight="700" fill="#8E2B2B">Wine<tspan fill="#4F7A2B">Predict</tspan></text>
+</svg>
